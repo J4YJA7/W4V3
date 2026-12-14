@@ -139,6 +139,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
   } catch (error) { console.warn("Could not read the Extra Bass setting.", error); }
   const playable = document.createElement("audio");
   const mimeByExtension = { mp3: "audio/mpeg", flac: "audio/flac", wav: "audio/wav", ogg: "audio/ogg", mp4: "audio/mp4", m4a: "audio/mp4", aac: "audio/aac", aif: "audio/aiff", aiff: "audio/aiff" };
+  const supportedAudioExtensions = Object.keys(mimeByExtension);
   const DEFAULT_THEME = { accent: "#7eb6ff", blur: 0, opacity: 96, radius: 18, artworkRadius: 16 };
   const hardware = {
     cores: navigator.hardwareConcurrency || 4,
@@ -352,13 +353,10 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
 
   async function importNativePaths(paths) {
     if (!paths.length) return;
-    const allowedExtensions = Object.entries(mimeByExtension)
-      .filter(([, mime]) => playable.canPlayType(mime) !== "")
-      .map(([extension]) => extension);
 
     $("#library-status").textContent = "Copying music";
     try {
-      const imported = await invoke("import_tracks", { paths, allowedExtensions });
+      const imported = await invoke("import_tracks", { paths, allowedExtensions: supportedAudioExtensions });
       if (!imported.length) {
         $("#library-status").textContent = "All selected music is already in your library";
         return;
