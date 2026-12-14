@@ -11,6 +11,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
   const isWindowsDesktop = isDesktopApp && /windows|win32|win64/i.test(platform);
   window.jsmediatags = mediaTags;
   const deck = [document.querySelector("#audio"), document.querySelector("#audio-b")];
+  if (isDesktopApp) deck.forEach((element) => { element.crossOrigin = "anonymous"; });
   let slot = 0;
   const $ = (selector) => document.querySelector(selector);
   const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -20,7 +21,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
   const LIBRARY_STORE_NAME = "tracks";
   let libraryDatabase;
   let libraryReady;
-  let audioGraphUnavailable = isWindowsDesktop;
+  let audioGraphUnavailable = false;
   const mediaSources = [];
   let favoritesOnly = false;
   let favoritesAnimationTimer;
@@ -248,6 +249,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
   function readTrackDuration(url) {
     return new Promise((resolve, reject) => {
       const audio = new Audio();
+      if (isDesktopApp) audio.crossOrigin = "anonymous";
       let timeoutId;
       let finished = false;
       const finish = (error, duration) => {
@@ -1708,7 +1710,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
   visualizer = createVisualizer();
   visualizer.start();
   if (isWindowsDesktop) {
-    $("#hardware-status").textContent = "Windows direct audio mode · EQ and visualizer effects are off";
+    $("#hardware-status").textContent = "Windows audio effects enabled";
   }
   if ("mediaSession" in navigator) {
     const bindSession = (action, handler) => {

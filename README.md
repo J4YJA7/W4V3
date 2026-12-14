@@ -6,7 +6,7 @@ W4V3 is a macOS-first desktop music player built with HTML, CSS, JavaScript, and
 
 macOS is the primary development platform. The GitHub release workflow also builds a Windows x64 installer; treat Windows support as experimental until it has been tested on your system.
 
-On Windows, playback uses direct media output for compatibility; the equalizer and audio visualizer processing are disabled.
+Windows playback supports the equalizer, Extra Bass, and audio visualizer through the Web Audio graph.
 
 The public-repository release workflow uses standard GitHub-hosted runners, which GitHub currently provides at no charge for public repositories. See [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
 
