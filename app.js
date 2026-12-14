@@ -7,6 +7,8 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
   "use strict";
 
   const isDesktopApp = "__TAURI_INTERNALS__" in window;
+  const platform = navigator.userAgentData?.platform || navigator.platform || navigator.userAgent;
+  const isWindowsDesktop = isDesktopApp && /windows|win32|win64/i.test(platform);
   window.jsmediatags = mediaTags;
   const deck = [document.querySelector("#audio"), document.querySelector("#audio-b")];
   let slot = 0;
@@ -18,7 +20,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
   const LIBRARY_STORE_NAME = "tracks";
   let libraryDatabase;
   let libraryReady;
-  let audioGraphUnavailable = false;
+  let audioGraphUnavailable = isWindowsDesktop;
   const mediaSources = [];
   let favoritesOnly = false;
   let favoritesAnimationTimer;
@@ -246,7 +248,12 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
   function readTrackDuration(url) {
     return new Promise((resolve, reject) => {
       const audio = new Audio();
+      let timeoutId;
+      let finished = false;
       const finish = (error, duration) => {
+        if (finished) return;
+        finished = true;
+        window.clearTimeout(timeoutId);
         audio.removeEventListener("loadedmetadata", onLoadedMetadata);
         audio.removeEventListener("error", onError);
         audio.removeAttribute("src");
@@ -263,6 +270,10 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
       audio.preload = "metadata";
       audio.addEventListener("loadedmetadata", onLoadedMetadata);
       audio.addEventListener("error", onError);
+      timeoutId = window.setTimeout(
+        () => finish(new Error("Timed out while reading the audio duration.")),
+        15000
+      );
       audio.src = url;
       audio.load();
     });
@@ -293,6 +304,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
 
   async function populateMissingDurations(trackItems) {
     const pending = trackItems.filter((track) => !Number.isFinite(track.duration));
+    let failedCount = 0;
     for (let offset = 0; offset < pending.length; offset += 4) {
       const batch = pending.slice(offset, offset + 4);
       const results = await Promise.all(batch.map(async (track) => {
@@ -301,6 +313,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
           return track;
         } catch (error) {
           console.warn(`Could not read duration for ${track.fileName || track.file?.name || track.title}.`, error);
+          failedCount++;
           return null;
         }
       }));
@@ -312,6 +325,12 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
         console.error("Could not save music durations.", error);
       }
     }
+    return failedCount;
+  }
+
+  function reportDurationFailures(count) {
+    if (!count) return;
+    $("#library-status").textContent = `Could not read duration for ${count} ${count === 1 ? "track" : "tracks"}`;
   }
 
   async function loadSavedLibrary() {
@@ -321,7 +340,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
       renderQueue();
       $("#library-status").textContent = tracks.length ? `${tracks.length} saved ${tracks.length === 1 ? "track" : "tracks"}` : "No music yet";
       if (activeIndex === -1 && tracks.length) loadTrack(0, false);
-      void populateMissingDurations(tracks);
+      void populateMissingDurations(tracks).then(reportDurationFailures);
       return;
     }
     libraryDatabase = await openLibraryDatabase();
@@ -331,7 +350,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
     renderQueue();
     $("#library-status").textContent = tracks.length ? `${tracks.length} saved ${tracks.length === 1 ? "track" : "tracks"}` : "No music yet";
     if (activeIndex === -1 && tracks.length) loadTrack(0, false);
-    void populateMissingDurations(tracks);
+    void populateMissingDurations(tracks).then(reportDurationFailures);
   }
 
   async function saveTracks(newTracks) {
@@ -386,7 +405,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
         };
       }));
       $("#library-status").textContent = "Reading music details";
-      await populateMissingDurations(newTracks);
+      const durationFailures = await populateMissingDurations(newTracks);
 
       let metadataSaved = true;
       try {
@@ -403,7 +422,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
       tracks.push(...newTracks);
       renderQueue();
       $("#library-status").textContent = metadataSaved
-        ? `Saved ${newTracks.length} new ${newTracks.length === 1 ? "track" : "tracks"}`
+        ? `Saved ${newTracks.length} new ${newTracks.length === 1 ? "track" : "tracks"}${durationFailures ? `; ${durationFailures} duration${durationFailures === 1 ? "" : "s"} unavailable` : ""}`
         : "Music copied; some details could not be saved";
       if (activeIndex === -1) loadTrack(0, false);
     } catch (error) {
@@ -777,6 +796,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
   }
 
   function ensureAudioGraph() {
+    if (audioGraphUnavailable) return;
     if (audioContext) {
       if (audioContext.state !== "running") {
         try {
@@ -787,7 +807,6 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
       }
       return;
     }
-    if (audioGraphUnavailable) return;
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) return;
     try {
@@ -1688,6 +1707,9 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
   showWelcomeToast(savedUsername);
   visualizer = createVisualizer();
   visualizer.start();
+  if (isWindowsDesktop) {
+    $("#hardware-status").textContent = "Windows direct audio mode · EQ and visualizer effects are off";
+  }
   if ("mediaSession" in navigator) {
     const bindSession = (action, handler) => {
       try { navigator.mediaSession.setActionHandler(action, handler); }

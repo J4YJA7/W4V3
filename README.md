@@ -6,6 +6,8 @@ W4V3 is a macOS-first desktop music player built with HTML, CSS, JavaScript, and
 
 macOS is the primary development platform. The GitHub release workflow also builds a Windows x64 installer; treat Windows support as experimental until it has been tested on your system.
 
+On Windows, playback uses direct media output for compatibility; the equalizer and audio visualizer processing are disabled.
+
 The public-repository release workflow uses standard GitHub-hosted runners, which GitHub currently provides at no charge for public repositories. See [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
 
 Android APKs are not included in this release because the project has no initialized or tested Android target. Direct APK distribution is technically possible without publishing through Google Play, but Android developer-verification protections began rolling out in select regions in 2026 and are planned to expand globally in 2027. See [Android developer verification](https://developer.android.com/developer-verification).
