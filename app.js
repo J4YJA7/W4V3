@@ -18,6 +18,8 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
   const LIBRARY_STORE_NAME = "tracks";
   let libraryDatabase;
   let libraryReady;
+  let audioGraphUnavailable = false;
+  const mediaSources = [];
   let favoritesOnly = false;
   let favoritesAnimationTimer;
   let activeIndex = -1;
@@ -730,109 +732,165 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
       }
       updatePlaybackUI();
       preloadNext();
-    }).catch((error) => console.warn("Playback could not start.", error));
+    }).catch((error) => reportPlaybackError(element, error));
+  }
+
+  function reportPlaybackError(element, error) {
+    console.error("Playback could not start.", error);
+    const mediaError = element.error;
+    const reason = mediaError?.message || ({
+      1: "playback was interrupted",
+      2: "the audio file could not be read",
+      3: "the audio format could not be decoded",
+      4: "this audio format is not supported"
+    }[mediaError?.code] || error?.message || "unknown playback error");
+    $("#library-status").textContent = `Could not play audio: ${reason}`;
+  }
+
+  function bypassAudioGraph(error) {
+    if (audioGraphUnavailable) return;
+    audioGraphUnavailable = true;
+    console.error("Audio effects could not start; using direct audio output.", error);
+
+    const context = audioContext;
+    if (context) {
+      for (const source of mediaSources) {
+        try {
+          source.disconnect();
+          source.connect(context.destination);
+        } catch (connectionError) {
+          console.error("Could not connect an audio track to direct output.", connectionError);
+        }
+      }
+    }
+
+    audioContext = undefined;
+    slotGain = [];
+    filters = [];
+    voice = [];
+    masterGain = undefined;
+    sideGain = undefined;
+    extraBassFilter = undefined;
+    const volume = Number($("#volume-slider").value);
+    deck.forEach((element) => { element.volume = volume; });
+    $("#hardware-status").textContent = "Audio effects unavailable; using direct audio output.";
   }
 
   function ensureAudioGraph() {
     if (audioContext) {
-      if (audioContext.state === "suspended") audioContext.resume();
+      if (audioContext.state !== "running") {
+        try {
+          audioContext.resume().catch(bypassAudioGraph);
+        } catch (error) {
+          bypassAudioGraph(error);
+        }
+      }
       return;
     }
+    if (audioGraphUnavailable) return;
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) return;
-    if (navigator.audioSession) navigator.audioSession.type = "playback";
-    audioContext = new AudioContextClass({ latencyHint: "playback" });
-    const input = audioContext.createGain();
-    deck.forEach((element, index) => {
-      element.preservesPitch = true;
-      element.volume = 1;
-      const source = audioContext.createMediaElementSource(element);
-      const gain = audioContext.createGain();
-      gain.gain.value = index === slot ? 1 : 0;
-      source.connect(gain);
-      gain.connect(input);
-      slotGain[index] = gain;
-    });
-    const rumble = audioContext.createBiquadFilter();
-    rumble.type = "highpass";
-    rumble.frequency.value = 28;
-    rumble.Q.value = 0.707;
-    filters = frequencies.map((frequency, index) => {
-      const filter = audioContext.createBiquadFilter();
-      filter.type = ["lowshelf", "peaking", "peaking", "peaking", "highshelf"][index];
-      filter.frequency.value = frequency;
-      filter.Q.value = index === 0 || index === 4 ? 0.7 : 0.9;
-      return filter;
-    });
-    const voiceSpec = [
-      ["lowshelf", 110, 0.7],
-      ["peaking", 280, 0.9],
-      ["peaking", 2800, 0.85],
-      ["highshelf", 9000, 0.7]
-    ];
-    voice = voiceSpec.map(([type, frequency, q]) => {
-      const filter = audioContext.createBiquadFilter();
-      filter.type = type;
-      filter.frequency.value = frequency;
-      filter.Q.value = q;
-      return filter;
-    });
-    extraBassFilter = audioContext.createBiquadFilter();
-    extraBassFilter.type = "lowshelf";
-    extraBassFilter.frequency.value = 100;
-    extraBassFilter.gain.value = extraBassEnabled ? 8 : 0;
-    extraBassFilter.Q.value = 0.7;
-    const splitter = audioContext.createChannelSplitter(2);
-    const merger = audioContext.createChannelMerger(2);
-    const mid = audioContext.createGain();
-    const sideLeft = audioContext.createGain();
-    const sideRight = audioContext.createGain();
-    const sideSum = audioContext.createGain();
-    const side = audioContext.createGain();
-    const sideInvert = audioContext.createGain();
-    mid.gain.value = 0.5;
-    sideLeft.gain.value = 0.5;
-    sideRight.gain.value = -0.5;
-    side.gain.value = 1;
-    sideInvert.gain.value = -1;
-    sideGain = side;
-    const limiter = audioContext.createDynamicsCompressor();
-    limiter.threshold.value = -1.2;
-    limiter.knee.value = 3;
-    limiter.ratio.value = 16;
-    limiter.attack.value = 0.002;
-    limiter.release.value = 0.08;
-    masterGain = audioContext.createGain();
-    masterGain.gain.value = Number($("#volume-slider").value) || 0.8;
-    analyser = audioContext.createAnalyser();
-    analyser.fftSize = hardware.fftSize;
-    analyser.smoothingTimeConstant = 0.8;
-    input.connect(rumble);
-    rumble.connect(filters[0]);
-    filters.slice(1).forEach((filter, index) => filters[index].connect(filter));
-    filters[filters.length - 1].connect(voice[0]);
-    voice.slice(1).forEach((filter, index) => voice[index].connect(filter));
-    voice[voice.length - 1].connect(extraBassFilter);
-    extraBassFilter.connect(splitter);
-    splitter.connect(mid, 0);
-    splitter.connect(mid, 1);
-    mid.connect(merger, 0, 0);
-    mid.connect(merger, 0, 1);
-    splitter.connect(sideLeft, 0);
-    splitter.connect(sideRight, 1);
-    sideLeft.connect(sideSum);
-    sideRight.connect(sideSum);
-    sideSum.connect(side);
-    side.connect(merger, 0, 0);
-    side.connect(sideInvert);
-    sideInvert.connect(merger, 0, 1);
-    merger.connect(limiter);
-    limiter.connect(masterGain);
-    masterGain.connect(audioContext.destination);
-    masterGain.connect(analyser);
-    applyPreset(activePreset);
-    if (!visualizer) visualizer = createVisualizer();
-    visualizer.start();
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = "playback";
+      audioContext = new AudioContextClass({ latencyHint: "playback" });
+      const input = audioContext.createGain();
+      deck.forEach((element, index) => {
+        element.preservesPitch = true;
+        element.volume = 1;
+        const source = audioContext.createMediaElementSource(element);
+        mediaSources.push(source);
+        const gain = audioContext.createGain();
+        gain.gain.value = index === slot ? 1 : 0;
+        source.connect(gain);
+        gain.connect(input);
+        slotGain[index] = gain;
+      });
+      const rumble = audioContext.createBiquadFilter();
+      rumble.type = "highpass";
+      rumble.frequency.value = 28;
+      rumble.Q.value = 0.707;
+      filters = frequencies.map((frequency, index) => {
+        const filter = audioContext.createBiquadFilter();
+        filter.type = ["lowshelf", "peaking", "peaking", "peaking", "highshelf"][index];
+        filter.frequency.value = frequency;
+        filter.Q.value = index === 0 || index === 4 ? 0.7 : 0.9;
+        return filter;
+      });
+      const voiceSpec = [
+        ["lowshelf", 110, 0.7],
+        ["peaking", 280, 0.9],
+        ["peaking", 2800, 0.85],
+        ["highshelf", 9000, 0.7]
+      ];
+      voice = voiceSpec.map(([type, frequency, q]) => {
+        const filter = audioContext.createBiquadFilter();
+        filter.type = type;
+        filter.frequency.value = frequency;
+        filter.Q.value = q;
+        return filter;
+      });
+      extraBassFilter = audioContext.createBiquadFilter();
+      extraBassFilter.type = "lowshelf";
+      extraBassFilter.frequency.value = 100;
+      extraBassFilter.gain.value = extraBassEnabled ? 8 : 0;
+      extraBassFilter.Q.value = 0.7;
+      const splitter = audioContext.createChannelSplitter(2);
+      const merger = audioContext.createChannelMerger(2);
+      const mid = audioContext.createGain();
+      const sideLeft = audioContext.createGain();
+      const sideRight = audioContext.createGain();
+      const sideSum = audioContext.createGain();
+      const side = audioContext.createGain();
+      const sideInvert = audioContext.createGain();
+      mid.gain.value = 0.5;
+      sideLeft.gain.value = 0.5;
+      sideRight.gain.value = -0.5;
+      side.gain.value = 1;
+      sideInvert.gain.value = -1;
+      sideGain = side;
+      const limiter = audioContext.createDynamicsCompressor();
+      limiter.threshold.value = -1.2;
+      limiter.knee.value = 3;
+      limiter.ratio.value = 16;
+      limiter.attack.value = 0.002;
+      limiter.release.value = 0.08;
+      masterGain = audioContext.createGain();
+      masterGain.gain.value = Number($("#volume-slider").value) || 0.8;
+      analyser = audioContext.createAnalyser();
+      analyser.fftSize = hardware.fftSize;
+      analyser.smoothingTimeConstant = 0.8;
+      input.connect(rumble);
+      rumble.connect(filters[0]);
+      filters.slice(1).forEach((filter, index) => filters[index].connect(filter));
+      filters[filters.length - 1].connect(voice[0]);
+      voice.slice(1).forEach((filter, index) => voice[index].connect(filter));
+      voice[voice.length - 1].connect(extraBassFilter);
+      extraBassFilter.connect(splitter);
+      splitter.connect(mid, 0);
+      splitter.connect(mid, 1);
+      mid.connect(merger, 0, 0);
+      mid.connect(merger, 0, 1);
+      splitter.connect(sideLeft, 0);
+      splitter.connect(sideRight, 1);
+      sideLeft.connect(sideSum);
+      sideRight.connect(sideSum);
+      sideSum.connect(side);
+      side.connect(merger, 0, 0);
+      side.connect(sideInvert);
+      sideInvert.connect(merger, 0, 1);
+      merger.connect(limiter);
+      limiter.connect(masterGain);
+      masterGain.connect(audioContext.destination);
+      masterGain.connect(analyser);
+      applyPreset(activePreset);
+      if (!visualizer) visualizer = createVisualizer();
+      visualizer.start();
+      if (audioContext.state !== "running") {
+        audioContext.resume().catch(bypassAudioGraph);
+      }
+    } catch (error) {
+      bypassAudioGraph(error);
+    }
   }
 
   function togglePlayback() {
@@ -841,7 +899,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
       return;
     }
     ensureAudioGraph();
-    if (current().paused) current().play().catch((error) => console.warn("Playback could not start.", error));
+    if (current().paused) current().play().catch((error) => reportPlaybackError(current(), error));
     else current().pause();
   }
 
@@ -1274,6 +1332,9 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
   deck.forEach((element) => {
     element.addEventListener("play", () => {
       if (element === current()) updatePlaybackUI();
+    });
+    element.addEventListener("error", () => {
+      if (element === current()) reportPlaybackError(element, new Error("The audio element failed to load."));
     });
     element.addEventListener("pause", () => {
       if (element === current()) updatePlaybackUI();
