@@ -334,7 +334,8 @@ h1, h2, h3, p { margin: 0; }
 .vertical-range { width: 78px; transform: rotate(-90deg); margin: 0 0 36px; }
 .visualizer-card { height: 108px; min-width: 0; border-radius: 12px; background: #101114; padding: 8px 10px; position: relative; overflow: hidden; }
 .visualizer-header { display: flex; justify-content: space-between; align-items: center; font-size: 11px; }
-.visualizer-mode { min-height: 28px; border: 0; background: transparent; color: var(--muted); font-size: 11px; padding: 0 8px; }
+.visualizer-mode { min-height: 24px; border: 1px solid rgba(255,255,255,.12); border-radius: 7px; background: rgba(255,255,255,.04); color: var(--muted); font-size: 10px; padding: 0 7px; cursor: pointer; transition: color .18s ease, background-color .18s ease, border-color .18s ease; }
+.visualizer-mode:hover { color: var(--ink); background: rgba(255,255,255,.08); border-color: rgba(var(--accent-rgb), .38); }
 #visualizer { width: 100%; height: 64px; display: block; }
 .drop-overlay { position: fixed; inset: 12px; z-index: 10; display: none; place-items: center; border-radius: 20px; border: 1px dashed rgba(var(--accent-rgb), .7); background: rgba(11,12,15,.88); }
 .drop-overlay.visible { display: grid; }

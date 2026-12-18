@@ -1346,6 +1346,24 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
       document.querySelector(`.layout-tab[data-layout="${nextLayout}"]`).click();
       return;
     }
+    if (event.key.toLowerCase() === "j") {
+      if (!tracks.length) return;
+      event.preventDefault();
+      current().currentTime = Math.max(0, current().currentTime - 10);
+      return;
+    }
+    if (event.key.toLowerCase() === "k") {
+      if (!tracks.length) return;
+      event.preventDefault();
+      togglePlayback();
+      return;
+    }
+    if (event.key.toLowerCase() === "l") {
+      if (!tracks.length) return;
+      event.preventDefault();
+      current().currentTime = Math.min(current().duration || Infinity, current().currentTime + 10);
+      return;
+    }
     if (event.code === "Space") { event.preventDefault(); togglePlayback(); }
     if (event.key === "ArrowLeft") { event.preventDefault(); current().currentTime = Math.max(0, current().currentTime - 5); }
     if (event.key === "ArrowRight") { event.preventDefault(); current().currentTime = Math.min(current().duration || Infinity, current().currentTime + 5); }

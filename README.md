@@ -78,6 +78,14 @@ Use **Choose folder** to scan a folder and its subfolders for audio. You can cho
 
 Change the display name in **Settings**; it is saved on this Mac and used in the five-second welcome message. Favorites and playback preferences are stored locally.
 
+## Keyboard shortcuts
+
+- **J**: seek back 10 seconds
+- **K**: play or pause
+- **L**: seek forward 10 seconds
+
+Shortcuts are inactive while entering text or when no track is loaded.
+
 The browser prototype's IndexedDB library is separate from the desktop app. Add those songs again from their original files to copy them into the desktop library.
 
 ## Browser preview
