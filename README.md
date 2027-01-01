@@ -16,7 +16,7 @@ Android APKs are not included in this release because the project has no initial
 
 Download the macOS Apple Silicon DMG or Windows x64 installer from the project's GitHub Releases page after a release has been built and published.
 
-Release builds are not code-signed or notarized. macOS Gatekeeper or Windows SmartScreen may show a security warning. Only install software you trust.
+macOS builds are ad-hoc signed but are not Developer ID signed or notarized, so Gatekeeper may still show a warning. Windows builds are unsigned and may trigger SmartScreen. Only install software you trust; for macOS, use the one-time Open override only for a download from this official repository.
 
 ## Build on macOS
 
