@@ -45,12 +45,59 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
   let extraBassEnabled = false;
   let extraBassFilter;
   let welcomeTimeout;
+  let playbackFeedbackAnimation;
+  let focusLibraryScrollTop = 0;
   const DEFAULT_USERNAME = "JJ";
 
   const current = () => deck[slot];
+  function showPlaybackFeedback(type, seconds = 0) {
+    const feedback = $("#playback-feedback");
+    const icon = $(".playback-feedback-icon");
+    const label = $(".playback-feedback-label");
+    const feedbackContent = {
+      backward: { icon: "↶", label: `−${seconds}` },
+      forward: { icon: "↷", label: `+${seconds}` },
+      play: { icon: "▶", label: "PLAY" },
+      pause: { icon: "Ⅱ", label: "PAUSE" }
+    }[type];
+    if (!feedbackContent) return;
+    if (playbackFeedbackAnimation) playbackFeedbackAnimation.cancel();
+    icon.textContent = feedbackContent.icon;
+    label.textContent = feedbackContent.label;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const animation = feedback.animate(
+      reducedMotion
+        ? [{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.72 }, { opacity: 0 }]
+        : [
+            { opacity: 0, transform: "translate(-50%, -50%) scale(.78)" },
+            { opacity: 1, transform: "translate(-50%, -50%) scale(1.06)", offset: 0.2 },
+            { opacity: 1, transform: "translate(-50%, -50%) scale(1)", offset: 0.7 },
+            { opacity: 0, transform: "translate(-50%, -50%) scale(.94)" }
+          ],
+      { duration: 720, easing: "cubic-bezier(.2,.8,.2,1)" }
+    );
+    playbackFeedbackAnimation = animation;
+    animation.onfinish = () => {
+      if (playbackFeedbackAnimation !== animation) return;
+      playbackFeedbackAnimation = undefined;
+      animation.cancel();
+    };
+  }
+  function seekBy(seconds) {
+    if (!tracks.length) return;
+    const audio = current();
+    const previousTime = audio.currentTime;
+    const duration = Number.isFinite(audio.duration) ? audio.duration : Infinity;
+    const nextTime = Math.max(0, Math.min(duration, previousTime + seconds));
+    if (nextTime === previousTime) return;
+    audio.currentTime = nextTime;
+    showPlaybackFeedback(seconds < 0 ? "backward" : "forward", Math.abs(seconds));
+  }
+
   function updatePlaybackUI() {
     const playing = !current().paused && !current().ended;
     $("#play-button").classList.toggle("playing", playing);
+    $("#player-panel").classList.toggle("playing", playing);
     $("#play-button").setAttribute("aria-label", playing ? "Pause" : "Play");
     $("#play-button").setAttribute("aria-pressed", String(playing));
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
@@ -131,6 +178,8 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
   const presets = {
     flat: { bands: [0, 0, 0, 0, 0], voice: [0, 0, 0, 0], width: 0 },
     headphones: { bands: [2, 1, 0, 1, 1.5], voice: [0.5, -0.5, 0.6, 1.2], width: 0.35 },
+    "iem-balanced": { bands: [1, 0.5, 0, -0.5, 0], voice: [0, 0, 0, 0], width: 0 },
+    "iem-warm": { bands: [1.5, 1, 0, -1, -0.5], voice: [0, 0, 0, 0], width: 0 },
     bass: { bands: [6, 4, 1, 0, -1], voice: [2, -1, 0, 0], width: 0.05 },
     vocal: { bands: [-2, 1, 4, 3, 1], voice: [0, -2, 1.5, 0.5], width: 0.12 },
     night: { bands: [2, 1, 0, -3, -5], voice: [-2, 0, -1, -3], width: 0 }
@@ -920,8 +969,13 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
       return;
     }
     ensureAudioGraph();
-    if (current().paused) current().play().catch((error) => reportPlaybackError(current(), error));
-    else current().pause();
+    if (current().paused) {
+      showPlaybackFeedback("play");
+      current().play().catch((error) => reportPlaybackError(current(), error));
+    } else {
+      showPlaybackFeedback("pause");
+      current().pause();
+    }
   }
 
   function moveTrack(direction) {
@@ -1135,6 +1189,8 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
 
   function createVisualizer() {
     let canvas = $("#visualizer");
+    const playbackCanvas = $("#playback-waveform");
+    const playbackContext = playbackCanvas.getContext("2d", { alpha: true, desynchronized: true });
     let renderer = createGLVisualizer(canvas);
     if (!renderer) {
       const replacement = canvas.cloneNode();
@@ -1144,24 +1200,71 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
       renderer = createCanvas2DVisualizer(canvas);
     }
     let freqBuffer = new Uint8Array(128);
+    let waveformBuffer = new Uint8Array(512);
     const status = $("#hardware-status");
     if (status) {
       const rate = audioContext?.sampleRate ? `${Math.round(audioContext.sampleRate / 1000)} kHz` : "native rate";
       status.textContent = `${renderer.backend} · ${hardware.cores} cores · ${rate} · EQ and limiter on the audio thread`;
     }
+    const resizePlaybackWaveform = () => {
+      const rect = playbackCanvas.getBoundingClientRect();
+      const width = Math.max(1, Math.floor(rect.width * hardware.dpr));
+      const height = Math.max(1, Math.floor(rect.height * hardware.dpr));
+      if (playbackCanvas.width === width && playbackCanvas.height === height) return;
+      playbackCanvas.width = width;
+      playbackCanvas.height = height;
+      playbackContext.setTransform(hardware.dpr, 0, 0, hardware.dpr, 0, 0);
+    };
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       const ratio = hardware.dpr;
       const width = Math.max(1, Math.floor(rect.width * ratio));
       const height = Math.max(1, Math.floor(rect.height * ratio));
-      if (canvas.width === width && canvas.height === height) return;
-      if (renderer.backend === "CANVAS2D") renderer.resize(width, height, ratio);
-      else renderer.resize(width, height);
+      if (canvas.width !== width || canvas.height !== height) {
+        if (renderer.backend === "CANVAS2D") renderer.resize(width, height, ratio);
+        else renderer.resize(width, height);
+      }
+      resizePlaybackWaveform();
     };
     resize();
     window.addEventListener("resize", resize);
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(canvas);
+    resizeObserver.observe(playbackCanvas);
+    const drawPlaybackWaveform = (playing, sliderHighlight) => {
+      const width = playbackCanvas.clientWidth;
+      const height = playbackCanvas.clientHeight;
+      playbackContext.clearRect(0, 0, width, height);
+      if (!width || !height) return;
+      const hasAudioData = playing && analyser && !hardware.reducedMotion;
+      if (hasAudioData) {
+        if (waveformBuffer.length !== analyser.fftSize) waveformBuffer = new Uint8Array(analyser.fftSize);
+        analyser.getByteTimeDomainData(waveformBuffer);
+      }
+      const samples = hasAudioData ? waveformBuffer : null;
+      const phase = hardware.reducedMotion ? 0 : performance.now() * .003;
+      const pointCount = Math.min(256, Math.max(64, Math.floor(width)));
+      playbackContext.beginPath();
+      for (let i = 0; i < pointCount; i++) {
+        const progress = i / (pointCount - 1);
+        const sample = samples
+          ? samples[Math.floor(progress * (samples.length - 1))]
+          : playing ? 128 + Math.sin(progress * Math.PI * 12 + phase) * 28 : 128;
+        const y = height / 2 + ((sample - 128) / 128) * height * .44;
+        if (i === 0) playbackContext.moveTo(0, y);
+        else playbackContext.lineTo(progress * width, y);
+      }
+      playbackContext.strokeStyle = sliderHighlight;
+      playbackContext.lineWidth = 1.15;
+      playbackContext.lineCap = "round";
+      playbackContext.lineJoin = "round";
+      playbackContext.shadowColor = sliderHighlight;
+      playbackContext.shadowBlur = playing ? 8 : 0;
+      playbackContext.globalAlpha = playing ? .82 : 0;
+      playbackContext.stroke();
+      playbackContext.globalAlpha = 1;
+      playbackContext.shadowBlur = 0;
+    };
     const draw = () => {
       animationId = requestAnimationFrame(draw);
       if (document.hidden) return;
@@ -1173,8 +1276,11 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
         if (visualizerMode === 2) analyser.getByteTimeDomainData(freqBuffer);
         else analyser.getByteFrequencyData(freqBuffer);
       } else freqBuffer.fill(0);
-      const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent-color") || "#4ea8ff";
+      const rootStyle = getComputedStyle(document.documentElement);
+      const accent = rootStyle.getPropertyValue("--accent-color") || "#4ea8ff";
+      const sliderHighlight = rootStyle.getPropertyValue("--slider-highlight").trim() || "#f2f5fa";
       renderer.draw(freqBuffer, visualizerMode, accent);
+      drawPlaybackWaveform(playing, sliderHighlight);
     };
     return {
       start() {
@@ -1349,7 +1455,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
     if (event.key.toLowerCase() === "j") {
       if (!tracks.length) return;
       event.preventDefault();
-      current().currentTime = Math.max(0, current().currentTime - 10);
+      seekBy(-10);
       return;
     }
     if (event.key.toLowerCase() === "k") {
@@ -1361,12 +1467,12 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
     if (event.key.toLowerCase() === "l") {
       if (!tracks.length) return;
       event.preventDefault();
-      current().currentTime = Math.min(current().duration || Infinity, current().currentTime + 10);
+      seekBy(10);
       return;
     }
     if (event.code === "Space") { event.preventDefault(); togglePlayback(); }
-    if (event.key === "ArrowLeft") { event.preventDefault(); current().currentTime = Math.max(0, current().currentTime - 5); }
-    if (event.key === "ArrowRight") { event.preventDefault(); current().currentTime = Math.min(current().duration || Infinity, current().currentTime + 5); }
+    if (event.key === "ArrowLeft") { event.preventDefault(); seekBy(-5); }
+    if (event.key === "ArrowRight") { event.preventDefault(); seekBy(5); }
   });
   deck.forEach((element) => {
     element.addEventListener("play", () => {
@@ -1414,7 +1520,7 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
   const visualizerNames = ["BARS", "RADIAL", "WAVE"];
   $("#visualizer-toggle").addEventListener("click", () => {
     visualizerMode = (visualizerMode + 1) % visualizerNames.length;
-    $("#visualizer-toggle").innerHTML = `${visualizerNames[visualizerMode]} <span>⌄</span>`;
+    $("#visualizer-toggle").innerHTML = `${visualizerNames[visualizerMode]} <span aria-hidden="true">⌄</span>`;
   });
   $$(".layout-tab").forEach((button) => button.addEventListener("click", () => {
     const layout = button.dataset.layout;
@@ -1427,9 +1533,16 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
     layoutSnapshots = [];
     const player = $("#player-panel");
     const enteringFocus = layout === "showcase";
+    if (enteringFocus) focusLibraryScrollTop = trackList.scrollTop;
     const updateLayout = () => {
       document.body.classList.toggle("showcase-mode", layout === "showcase");
       $$(".layout-tab").forEach((tab) => tab.classList.toggle("active", tab === button));
+      if (!enteringFocus) {
+        window.requestAnimationFrame(() => {
+          trackList.scrollTop = focusLibraryScrollTop;
+          updateTrackListFades();
+        });
+      }
     };
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       updateLayout();
@@ -1440,6 +1553,10 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
       ? [$(".library-panel"), $(".studio-panel")].map((panel) => {
           const rect = panel.getBoundingClientRect();
           const snapshot = panel.cloneNode(true);
+          const sourceScrollPositions = [panel, ...panel.querySelectorAll("*")].map((element) => ({
+            scrollTop: element.scrollTop,
+            scrollLeft: element.scrollLeft
+          }));
           snapshot.removeAttribute("id");
           snapshot.querySelectorAll("[id]").forEach((element) => element.removeAttribute("id"));
           snapshot.classList.add("layout-transition-snapshot");
@@ -1457,8 +1574,12 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
             pointerEvents: "none",
             transformOrigin: "center"
           });
-          snapshot.style.setProperty("display", "block", "important");
+          snapshot.style.setProperty("display", getComputedStyle(panel).display, "important");
           $(".app-shell").append(snapshot);
+          [snapshot, ...snapshot.querySelectorAll("*")].forEach((element, index) => {
+            element.scrollTop = sourceScrollPositions[index].scrollTop;
+            element.scrollLeft = sourceScrollPositions[index].scrollLeft;
+          });
           return snapshot;
         })
       : [];
@@ -1739,8 +1860,8 @@ import mediaTags from "jsmediatags/dist/jsmediatags.min.js";
     bindSession("pause", () => current().pause());
     bindSession("previoustrack", () => moveTrack(-1));
     bindSession("nexttrack", () => moveTrack(1));
-    bindSession("seekbackward", () => { current().currentTime = Math.max(0, current().currentTime - 5); });
-    bindSession("seekforward", () => { current().currentTime = Math.min(current().duration || Infinity, current().currentTime + 5); });
+    bindSession("seekbackward", () => seekBy(-5));
+    bindSession("seekforward", () => seekBy(5));
   }
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && visualizer) visualizer.start();

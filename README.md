@@ -8,6 +8,8 @@ macOS is the primary development platform. The GitHub release workflow also buil
 
 Windows playback supports the equalizer, Extra Bass, and audio visualizer through the Web Audio graph.
 
+The equalizer labels each band by frequency and tonal range. **IEM Balanced** and **IEM Warm** are general starting points, not model-specific tuning; adjust them to your IEM and preference.
+
 The public-repository release workflow uses standard GitHub-hosted runners, which GitHub currently provides at no charge for public repositories. See [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
 
 Android APKs are not included in this release because the project has no initialized or tested Android target. Direct APK distribution is technically possible without publishing through Google Play, but Android developer-verification protections began rolling out in select regions in 2026 and are planned to expand globally in 2027. See [Android developer verification](https://developer.android.com/developer-verification).

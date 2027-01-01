@@ -68,6 +68,10 @@
 
       <section class="listen-column">
         <section class="player-panel glass-panel" id="player-panel">
+          <div class="playback-feedback" id="playback-feedback" aria-hidden="true">
+            <span class="playback-feedback-icon"></span>
+            <span class="playback-feedback-label"></span>
+          </div>
           <div class="player-topline"><button id="more-button" class="icon-button subtle" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
           <div class="artwork-wrap" id="artwork-wrap">
             <div class="artwork-glow"></div>
@@ -81,6 +85,7 @@
             <button class="icon-button like-button" id="like-button" aria-label="Favorite track" title="Favorite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.7c0 5.2-8.8 10-8.8 10s-8.8-4.8-8.8-10A4.7 4.7 0 0 1 12 6.4a4.7 4.7 0 0 1 8.8 2.3Z"/></svg></button>
           </div>
           <div class="progress-area">
+            <canvas class="playback-waveform" id="playback-waveform" aria-hidden="true"></canvas>
             <input id="progress-slider" class="range progress-range" type="range" min="0" max="1000" value="0" aria-label="Seek through track">
             <div class="time-row"><span id="current-time">0:00</span><span id="total-time">0:00</span></div>
           </div>
@@ -102,6 +107,8 @@
             <div class="eq-presets">
               <button class="preset-button active" data-preset="flat">Flat</button>
               <button class="preset-button" data-preset="headphones">Headphones</button>
+              <button class="preset-button" data-preset="iem-balanced" title="A gentle IEM starting point; adjust for your model">IEM Balanced</button>
+              <button class="preset-button" data-preset="iem-warm" title="A warmer IEM starting point; adjust for your model">IEM Warm</button>
               <button class="preset-button" data-preset="bass">Bass</button>
               <button class="preset-button" data-preset="vocal">Vocal</button>
               <button class="preset-button" data-preset="night">Night</button>
@@ -112,14 +119,14 @@
           </div>
           <div class="eq-content">
             <div class="eq-sliders">
-              <label class="eq-band"><input class="eq-slider range vertical-range" type="range" min="-12" max="12" step="0.5" value="0" data-band="0" aria-label="60 hertz"><span>60</span></label>
-              <label class="eq-band"><input class="eq-slider range vertical-range" type="range" min="-12" max="12" step="0.5" value="0" data-band="1" aria-label="230 hertz"><span>230</span></label>
-              <label class="eq-band"><input class="eq-slider range vertical-range" type="range" min="-12" max="12" step="0.5" value="0" data-band="2" aria-label="910 hertz"><span>910</span></label>
-              <label class="eq-band"><input class="eq-slider range vertical-range" type="range" min="-12" max="12" step="0.5" value="0" data-band="3" aria-label="3.6 kilohertz"><span>3.6k</span></label>
-              <label class="eq-band"><input class="eq-slider range vertical-range" type="range" min="-12" max="12" step="0.5" value="0" data-band="4" aria-label="14 kilohertz"><span>14k</span></label>
+              <label class="eq-band"><input class="eq-slider range vertical-range" type="range" min="-12" max="12" step="0.5" value="0" data-band="0" aria-label="60 hertz, sub-bass"><span class="eq-frequency">60 Hz</span><span class="eq-effect">Sub-bass</span></label>
+              <label class="eq-band"><input class="eq-slider range vertical-range" type="range" min="-12" max="12" step="0.5" value="0" data-band="1" aria-label="230 hertz, bass"><span class="eq-frequency">230 Hz</span><span class="eq-effect">Bass</span></label>
+              <label class="eq-band"><input class="eq-slider range vertical-range" type="range" min="-12" max="12" step="0.5" value="0" data-band="2" aria-label="910 hertz, mids"><span class="eq-frequency">910 Hz</span><span class="eq-effect">Mids</span></label>
+              <label class="eq-band"><input class="eq-slider range vertical-range" type="range" min="-12" max="12" step="0.5" value="0" data-band="3" aria-label="3.6 kilohertz, presence"><span class="eq-frequency">3.6 kHz</span><span class="eq-effect">Presence</span></label>
+              <label class="eq-band"><input class="eq-slider range vertical-range" type="range" min="-12" max="12" step="0.5" value="0" data-band="4" aria-label="14 kilohertz, air"><span class="eq-frequency">14 kHz</span><span class="eq-effect">Air</span></label>
             </div>
             <div class="visualizer-card">
-              <div class="visualizer-header"><span>Frequency</span><button class="visualizer-mode" id="visualizer-toggle" type="button" title="Change visualizer" aria-label="Change visualizer mode">Bars</button></div>
+              <div class="visualizer-header"><span>Frequency</span><button class="visualizer-mode" id="visualizer-toggle" type="button" title="Change visualizer" aria-label="Change visualizer mode">Bars <span aria-hidden="true">⌄</span></button></div>
               <canvas id="visualizer" aria-label="Audio visualizer"></canvas>
             </div>
           </div>
